@@ -1,4 +1,4 @@
-"""Replaying stored operations on a flow.
+"""Replay one stored batch at a time. Each committed batch supplies the base for the next.
 
 Replay carries out stored operations as they are written, in the order they
 are written: the forward operations of the operation log, and backward
@@ -14,6 +14,7 @@ cannot be carried out:
 - ``add_nodes`` or ``add_edges`` adds an id that the flow already has;
 - ``add_edges`` names a source or target node that does not exist;
 - ``update_nodes`` or ``delete_nodes`` names a node that does not exist;
+- a batch reuses a deleted node id, or updates or deletes a node it added;
 - an update's path does not exist up to its last segment;
 - a list item key segment matches no item before the last segment, or
   matches two items.
@@ -89,7 +90,7 @@ def _replay_delete_nodes(state: GraphState, ids: list[str], report: Report) -> N
     """Delete nodes, each of which must exist. Their edges stay: the stored operations delete them."""
     unique = list(dict.fromkeys(ids))
     for node_id in unique:
-        if not state.has_node(node_id):
+        if not state.is_base_node(node_id):
             msg = f"delete_nodes: node does not exist: {node_id!r}"
             raise invalid(msg)
     remove_nodes(state, unique, report)

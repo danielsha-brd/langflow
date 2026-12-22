@@ -147,14 +147,11 @@ def add_nodes(state: GraphState, nodes: list[dict[str, Any]], report: Report) ->
     added = []
     for node in nodes:
         node_id = node["id"]
-        if state.has_node(node_id):
+        if state.is_base_node(node_id) or state.has_node(node_id):
             msg = f"add_nodes: node id already exists: {node_id!r}"
             raise invalid(msg)
         added.append(node_id)
         state.insert_node(node)
-    # A node is never changed in place once it is in the graph: a later write
-    # in the batch copies what it writes, so the forward operation keeps the
-    # node as it was added.
     report.record((ADD_NODES, list(nodes)))
     report.record_backward((DELETE_NODES, added))
 
@@ -167,9 +164,6 @@ def _update_nodes(state: GraphState, updates: list[FieldUpdate], report: Report)
     cascaded: dict[str, None] = {}
     for place, update in enumerate(updates):
         require_node(state, update.id)
-        if not state.is_base_node(update.id):
-            msg = f"update_nodes: cannot update node that does not exist in the original flow: {update.id!r}"
-            raise invalid(msg)
         found, before = _apply_field_update(state, update, place, backward)
         if found:
             for edge_id in _edges_at_removed(state, update, before):
@@ -185,9 +179,12 @@ def _update_nodes(state: GraphState, updates: list[FieldUpdate], report: Report)
 
 
 def require_node(state: GraphState, node_id: str) -> None:
-    """Check that the node an update writes exists."""
+    """Only a node present at the start of the batch can receive field writes."""
     if not state.has_node(node_id):
         msg = f"update_nodes: node does not exist: {node_id!r}"
+        raise invalid(msg)
+    if not state.is_base_node(node_id):
+        msg = f"update_nodes: cannot update node that does not exist in the original flow: {node_id!r}"
         raise invalid(msg)
 
 
